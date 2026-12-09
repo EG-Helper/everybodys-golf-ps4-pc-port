@@ -14,7 +14,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from golf_server import DISCOVERY_PATH, LOOPBACK, MAX_DISCOVERY_BYTES, GolfServer
+from golf_server import DISCOVERY_PATH, LOOPBACK, MAX_DISCOVERY_BYTES, GolfServer, running_clock
 from make_discovery_fixture import discovery_document
 
 USER_AGENT = "PS4Application nolib/0.0 (U-UP9000-CUSA04687_00-EVERYBODYSGOLF07/2017022700/1170)"
@@ -967,6 +967,20 @@ class GolfServerTests(unittest.TestCase):
         self.assertEqual(response.read(), bytes.fromhex(
             "00800100 0000020001000000 005003002026111723184200 10800100"
         ))
+
+    def test_server_time_moves_on_with_the_server(self):
+        # The game sets its clock from each reply, so a reply that stays put sets the clock back.
+        now = [1000.0]
+        client = self.start(server_time=SERVER_TIME, clock=lambda: now[0])
+        now[0] += 125.9
+        client.request("POST", SERVER_TIME_PATH, body=SERVER_TIME_REQUEST, headers=SERVER_TIME_HEADERS)
+        self.assertEqual(client.getresponse().read()[16:24], bytes.fromhex("2026111723204700"))
+
+    def test_server_time_stays_on_its_day(self):
+        self.assertEqual(running_clock(datetime(2018, 9, 14, 12), 3600), datetime(2018, 9, 14, 13))
+        # 23:18:42 has 41 minutes 18 seconds left in the day: one second more wraps to the start.
+        self.assertEqual(running_clock(SERVER_TIME, 41 * 60 + 18), SERVER_TIME)
+        self.assertEqual(running_clock(SERVER_TIME, 41 * 60 + 17), datetime(2026, 11, 17, 23, 59, 59))
 
     def test_server_time_route_requires_opt_in(self):
         client = self.start()
