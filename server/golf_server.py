@@ -1,8 +1,8 @@
 """Loopback HTTP replay for Everybody's Golf 1.17."""
 import argparse
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from hashlib import md5
 import hmac
@@ -17,6 +17,7 @@ import sys
 from socketserver import TCPServer
 from struct import pack, unpack_from
 from threading import Lock
+from time import monotonic
 
 from lobby_registry import (
     CHANNEL_REQUEST,
@@ -357,6 +358,16 @@ def eula_records(text: bytes) -> bytes:
         + pack("<2HI2H", 0x1030, 2, len(text), 0x1020, text_words + 1)
         + text.ljust(text_words * 4, b"\0") + TERMINATOR
     )
+
+
+def running_clock(at: datetime, elapsed: float) -> datetime:
+    """`at` moved on by `elapsed` seconds, wrapping back to `at` before the next midnight.
+
+    The game sets its clock from every server-time reply (about every five minutes online). A
+    reply that stays at `at` sets that clock back each time, by a different amount on each
+    player's PC. Wrapping keeps the date, which the event and cup schedules depend on."""
+    room = 86400 - (at.hour * 3600 + at.minute * 60 + at.second)
+    return at + timedelta(seconds=int(elapsed) % room)
 
 
 def valid_server_time_request(body: bytes) -> bool:
@@ -995,7 +1006,7 @@ class GolfServer(ThreadingHTTPServer):
                  empty_regulations: bool = False, bind: str = LOOPBACK,
                  handler: type[BaseHTTPRequestHandler] | None = None, room_key: str | None = None,
                  strict_key: bool = False, collab_cup: Cup | None = None,
-                 collab_cups: Sequence[Cup] = ()):
+                 collab_cups: Sequence[Cup] = (), clock: Callable[[], float] = monotonic):
         # With a room key, lobbies can face other machines: callers outside private and VPN
         # address ranges must send the key (see GolfHandler.parse_request).
         if local_lobbies and room_key is None:
@@ -1047,6 +1058,8 @@ class GolfServer(ThreadingHTTPServer):
         self.cup_lock = Lock()
         self.board_selector = None   # the selector of the last board POST; its download follows it
         self.server_clock = server_time
+        self.clock = clock
+        self.clock_start = clock()
         self.national_board = national_tournament_board(server_time, self.cup) if national_tournament else None
         if cups:
             self.national_events = {stage.event_id: cup.group for cup in cups for stage in cup.stages}
@@ -1130,12 +1143,13 @@ class GolfServer(ThreadingHTTPServer):
                                          windows=stage_windows(self.server_clock, day, stage))
 
     def current_time_records(self, player: bytes | None) -> bytes:
+        elapsed = self.clock() - self.clock_start
         if not self.cups or self.scores is None:
-            return self.server_time
+            return server_time_records(running_clock(self.server_clock, elapsed))
         with self.cup_lock:
             self.commit_claim(player)
             _, day, _ = self.cup_stage(player)
-        return server_time_records(cup_clock(self.server_clock, day))
+        return server_time_records(running_clock(cup_clock(self.server_clock, day), elapsed))
 
     def cup_round(self, event_id: int) -> None:
         """A cup round was registered: the cup day moves on, and the stage's notice gets that date."""
