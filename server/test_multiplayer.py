@@ -82,6 +82,24 @@ class ScoreStoreTests(unittest.TestCase):
             store.write((GROUP, b"Golfer", 0, 19))
             self.assertEqual(store.top(GROUP, 5)[0], (b"Golfer", 0, 19))
 
+    def test_equal_strokes_rank_by_the_higher_second_score(self):
+        """The game sorts its own lists this way (0xb92eff-0xb92f18), so every rank must agree."""
+        with TemporaryDirectory() as directory:
+            store = ScoreStore(Path(directory) / "scores.sqlite")
+            rows = [(b"Bob", -1, 60), (b"Alice", -1, 20), (b"Zoe", -1, 20), (b"Carol", 0, 90)]
+            for row in reversed(rows):
+                store.write((GROUP, *row))
+            ranks = [1, 2, 2, 4]
+            self.assertEqual(store.top(GROUP, 5), rows)
+            self.assertEqual(store.ranked_page(GROUP, 1, 5), list(zip(rows, ranks)))
+            self.assertEqual([store.read_ranked(GROUP, row[0]) for row in rows], list(zip(rows, ranks)))
+            self.assertEqual(golf_server.GolfHandler.ranked_list_reply(rows),
+                             golf_server.recorded_score_list_reply(list(zip(rows, ranks))))
+            store.write((GROUP, b"Bob", -1, 40))  # same strokes, lower second score: ignored
+            self.assertEqual(store.read(GROUP, b"Bob"), (b"Bob", -1, 60))
+            store.write((GROUP, b"Alice", -1, 70))
+            self.assertEqual(store.read_ranked(GROUP, b"Alice"), ((b"Alice", -1, 70), 1))
+
     def test_long_drive_ranks_the_longest_first(self):
         drive = REGISTER_GROUPS[2]
         with TemporaryDirectory() as directory:
