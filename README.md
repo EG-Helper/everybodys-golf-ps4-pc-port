@@ -32,7 +32,7 @@ Known problems:
 - Course loads are slow. A repeat load of Eagle City took 40 to 60 seconds in one test (90 to 140 before); a course not loaded before takes longer.
 - Above 1800 lines of render height, the course flyover drops below 60 FPS (34 to 49 FPS measured at 2160).
 - Add-on courses, clubs, balls, carts and caddies are not checked yet.
-- Online play is tested with two copies of the game on one PC, joined by invite code through the router, including with 80 ms of added lag. The public list was tested against the real Nostr relays. The volunteer server was tested with two copies reaching the first tee, and the relay on a local copy of the Worker. Not tested yet: play between two homes, a relay on Cloudflare, a full round together, and the launcher's new Online tab controls by hand. Reports are welcome.
+- Online play is tested with two PCs playing 9 holes together over Tailscale, and with two copies of the game on one PC, joined by invite code through the router, including with 80 ms of added lag. The public list was tested against the real Nostr relays. The volunteer server was tested with two copies reaching the first tee, and the relay on a local copy of the Worker. Not tested yet: play between two homes, a relay on Cloudflare, and the launcher's new Online tab controls by hand. Reports are welcome.
 - There is no public relay. The Worker in `relay/` has to be deployed by someone to Cloudflare's free plan (`relay/README.md`), which carries about 7 to 19 player-hours a day in all.
 
 Progress is measured by these steps: prepared image, boot, guest rendering, real menu, first playable hole, representative playthrough. The first five are reached.
@@ -44,7 +44,7 @@ Progress is measured by these steps: prepared image, boot, guest rendering, real
 - Restored limited-event gear, based on evidence of the original event, redemption and shop behavior.
 - Higher frame rates and resolutions on PC.
 
-The entitlement unlock works for add-on outfits, which show in Customize Character with a DLC badge; add-on courses, clubs, balls, carts and caddies are not checked yet. Online play works in part: the host's PC (or a volunteer server) runs the server and relays the game's traffic, so players meet in the same Open Course lobby; a full round together is not tested yet. Event gear is not implemented.
+The entitlement unlock works for add-on outfits, which show in Customize Character with a DLC badge; add-on courses, clubs, balls, carts and caddies are not checked yet. Online play works in part: the host's PC (or a volunteer server) runs the server and relays the game's traffic, so players meet in the same Open Course lobby and can play a round together; it has been tested with two players. Event gear is not implemented.
 
 ## What you need
 
