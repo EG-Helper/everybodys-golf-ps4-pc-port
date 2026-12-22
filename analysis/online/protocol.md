@@ -2374,7 +2374,8 @@ Each exchange carries up to 16 frames and 65,536 total payload bytes.
 A frame contains 1–65,535 payload bytes.
 Lobby exchanges cap at 65,700 request bytes and 65,804 response bytes.
 Virtual port pairs are `25000↔25001` and `25002↔25003`. Each member
-inbox holds up to 64 frames and 65,536 payload bytes.
+inbox holds up to 4,096 frames and 1,048,576 payload bytes, enough for
+about 18 seconds in which that player's game reads nothing (three players).
 
 The first upload sequence is 1. Retrying the last accepted upload
 with the same frame bytes does not redeliver it. The cumulative inbox
