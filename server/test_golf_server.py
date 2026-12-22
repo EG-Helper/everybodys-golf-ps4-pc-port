@@ -1424,8 +1424,10 @@ class GolfServerTests(unittest.TestCase):
 
         def list_row(rank, name, primary, secondary):
             stats = pack("<2Hq2Hq", 0x4500, 3, primary, 0x4501, 3, secondary)
+            # The game rejects a tournament row without the country code, 0x0040 (0xb85811).
             return (bytes.fromhex("50420100") + pack("<2HI", 0x4270, 2, rank) + stats
-                    + string_record(0x0020, name) + string_record(0x0084, LOGIN_ACCOUNT) + bytes.fromhex("60420100"))
+                    + string_record(0x0020, name) + string_record(0x0084, LOGIN_ACCOUNT)
+                    + string_record(0x0040, b"us") + bytes.fromhex("60420100"))
 
         # Each online name keeps its own best score, so the three submitted names rank as three rows.
         expected_list = (prefix + bytes.fromhex("0042020003000000 1042020001000000")
@@ -1459,11 +1461,12 @@ class GolfServerTests(unittest.TestCase):
             request(restarted, "POST", score_list, 200, expected_list, list_request)
             request(restarted, "GET", download, 200, b'[{"num":"1","score":"-3"}]')
             request(restarted, "POST", target, 200, ack, registration(-3, 52, player=b"Zed"))
-            tied_score = pack("<2Hq2Hq", 0x4500, 3, -3, 0x4501, 3, 52)
-            request(restarted, "POST", NATIONAL_OWN_SCORE_PATH, 200, expected_own.replace(best, tied_score),
-                    own_request)
+            # Equal strokes: the higher second score (Golfer's 91) ranks first.
+            second_place = pack("<2HI", 0x4270, 2, 2) + pack("<2Hq2Hq", 0x4500, 3, -3, 0x4501, 3, 52)
+            request(restarted, "POST", NATIONAL_OWN_SCORE_PATH, 200,
+                    expected_own.replace(rank + best, second_place), own_request)
             for start, size, rows in (
-                (2, 2, (list_row(1, b"Zed", -3, 52), list_row(3, b"G", -2, 42))),
+                (2, 2, (list_row(2, b"Zed", -3, 52), list_row(3, b"G", -2, 42))),
                 (4, 2, (list_row(4, b"ABCDEFGHIJKLMNOP", 8, 123),)),
                 (5, 2, ()),
             ):

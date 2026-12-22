@@ -650,17 +650,22 @@ def score_stats(row: tuple[bytes, int, int | None]) -> bytes:
     return stats
 
 
-def score_list_row(row: tuple[bytes, int, int | None], rank: int) -> bytes:
+def score_list_row(row: tuple[bytes, int, int | None], rank: int, *, national: bool = False) -> bytes:
     player_records = score_string(0x0020, row[0]) + score_string(0x0084, str(LOCAL_ACCOUNT_ID).encode("ascii"))
+    if national:
+        # The tournament list fails without the player's country code here (0xb85811); the other
+        # lists can leave it out. "us" is what the runtime's sceNpGetAccountCountryA reports.
+        player_records += score_string(0x0040, b"us")
     return (pack("<2H", 0x4250, 1) + pack("<2HI", 0x4270, 2, rank) + score_stats(row) + player_records
             + pack("<2H", 0x4260, 1))
 
 
 def recorded_score_list_reply(rows: Sequence[tuple[tuple[bytes, int, int | None], int]], *,
-                              start: int = 1) -> bytes:
+                              start: int = 1, national: bool = False) -> bytes:
     """A paged list: the row count, the window, then one 0x4250..0x4260 row per (row, rank)."""
     window = pack("<2HI2HI", 0x4200, 2, len(rows), 0x4210, 2, start)
-    return SCORE_SUCCESS_PREFIX + window + b"".join(score_list_row(*entry) for entry in rows) + TERMINATOR
+    records = b"".join(score_list_row(*entry, national=national) for entry in rows)
+    return SCORE_SUCCESS_PREFIX + window + records + TERMINATOR
 
 
 def recorded_score_reply(row: tuple[bytes, int, int | None], *, paged: bool, national: bool = False,
@@ -698,12 +703,14 @@ class ScoreStore:
               "primary_score INTEGER NOT NULL, secondary_score INTEGER, PRIMARY KEY (event_group, player))")
 
     def write(self, score: tuple[bytes, bytes, int, int | None]) -> None:
-        better_or_equal = ">=" if self.order(score[0]) == "DESC" else "<="
+        better = ">" if self.longest_first(score[0]) else "<"
         with closing(sqlite3.connect(self.path, timeout=2)) as db, db:
             db.execute("INSERT INTO local_scores VALUES (?, ?, ?, ?) "
                        "ON CONFLICT (event_group, player) DO UPDATE SET "
                        "primary_score = excluded.primary_score, secondary_score = excluded.secondary_score "
-                       f"WHERE excluded.primary_score {better_or_equal} local_scores.primary_score",
+                       f"WHERE excluded.primary_score {better} local_scores.primary_score "
+                       "OR (excluded.primary_score = local_scores.primary_score "
+                       "AND COALESCE(excluded.secondary_score >= local_scores.secondary_score, 1))",
                        score)
 
     @staticmethod
@@ -714,15 +721,21 @@ class ScoreStore:
         return row
 
     @staticmethod
-    def order(group: bytes) -> str:
-        # Long Drive ranks by distance; every other board ranks by strokes.
-        return "DESC" if group.startswith(b"LongDriveContest_") else "ASC"
+    def longest_first(group: bytes) -> bool:
+        return group.startswith(b"LongDriveContest_")
+
+    @classmethod
+    def order(cls, group: bytes) -> str:
+        """Long Drive ranks by distance. Every other board ranks by strokes, then by the higher second
+        score, as the game sorts its lists (0xb92eff-0xb92f18) and picks the scores it uploads
+        (0xa62967-0xa6298d, tournament 0xa62ad6-0xa62af0)."""
+        return "primary_score DESC" if cls.longest_first(group) else "primary_score, secondary_score DESC"
 
     def top(self, group: bytes, limit: int = 1) -> list[tuple[bytes, int, int | None]]:
         """Best rows first; ties keep the name order."""
         with closing(sqlite3.connect(self.path, timeout=2)) as db:
             rows = db.execute("SELECT player, primary_score, secondary_score FROM local_scores "
-                              f"WHERE event_group = ? ORDER BY primary_score {self.order(group)}, player LIMIT ?",
+                              f"WHERE event_group = ? ORDER BY {self.order(group)}, player LIMIT ?",
                               (group, limit)).fetchall()
         return [self.checked(row) for row in rows]
 
@@ -731,9 +744,9 @@ class ScoreStore:
         order = self.order(group)
         with closing(sqlite3.connect(self.path, timeout=2)) as db:
             rows = db.execute("SELECT player, primary_score, secondary_score, "
-                              f"RANK() OVER (ORDER BY primary_score {order}) "
+                              f"RANK() OVER (ORDER BY {order}) "
                               "FROM local_scores WHERE event_group = ? "
-                              f"ORDER BY primary_score {order}, player LIMIT ? OFFSET ?",
+                              f"ORDER BY {order}, player LIMIT ? OFFSET ?",
                               (group, limit, start - 1)).fetchall()
         return [(self.checked(row[:3]), row[3]) for row in rows]
 
@@ -770,14 +783,11 @@ class ScoreStore:
         if player is None:
             best = self.read(group)
             return (best, 1) if best is not None else None
-        better = "<" if self.order(group) == "ASC" else ">"
         with closing(sqlite3.connect(self.path, timeout=2)) as db:
             row = db.execute(
-                "SELECT score.player, score.primary_score, score.secondary_score, "
-                "(SELECT COUNT(*) + 1 FROM local_scores AS rival WHERE rival.event_group = score.event_group "
-                f"AND rival.primary_score {better} score.primary_score) "
-                "FROM local_scores AS score WHERE score.event_group = ? AND score.player = ?",
-                (group, player)).fetchone()
+                "SELECT * FROM (SELECT player, primary_score, secondary_score, "
+                f"RANK() OVER (ORDER BY {self.order(group)}) FROM local_scores WHERE event_group = ?) "
+                "WHERE player = ?", (group, player)).fetchone()
         return (self.checked(row[:3]), row[3]) if row is not None else None
 
 
@@ -1643,13 +1653,14 @@ class GolfHandler(BaseHTTPRequestHandler):
             paged = self.path == NATIONAL_SCORE_LIST_PATH
             if paged:
                 start, _, size = unpack_from("<3I", body, -len(SERVER_TIME_SUFFIX) - 12)
-                # A cup sends the empty page: the final's tournament screen showed "Connection failed"
-                # after a one-row page (2026-11-24); a single-player cup has no table to show.
+                # A cup sends the empty page: a single-player cup has no table to show. (A one-row page
+                # also made the final's screen show "Connection failed" on 2026-11-24, before the rows
+                # had the country code.)
                 if not size or (size == 1 and start > 1) or self.server.cup is not None:
                     return fallback
                 start = max(1, start)
                 ranked = self.server.scores.ranked_page(group, start, min(size, MAX_SCORE_LIST_ROWS))
-                return recorded_score_list_reply(ranked, start=start)
+                return recorded_score_list_reply(ranked, start=start, national=True)
             own = self.server.scores.read_ranked(group, self.player())
             if own is not None:
                 row, rank = own
@@ -1681,9 +1692,9 @@ class GolfHandler(BaseHTTPRequestHandler):
         previous_score = None
         rank = 1
         for position, row in enumerate(rows, 1):
-            if row[1] != previous_score:
+            if row[1:] != previous_score:
                 rank = position
-                previous_score = row[1]
+                previous_score = row[1:]
             entries.append((row, rank))
         return recorded_score_list_reply(entries)
 
