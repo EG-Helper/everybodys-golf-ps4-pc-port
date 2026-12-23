@@ -170,6 +170,7 @@ On Arm (Ampere A1) the library is `/usr/lib/aarch64-linux-gnu/libcrypto.so.3`. T
 - Tested: a volunteer server (`--dedicated`, no game on that PC) with two copies joining one Game Room and reaching the first tee; the server also runs on Linux.
 - Tested: two copies through the relay on a local test copy of the Worker, with and without 80 ms of added lag, playing the same hole. When the host quits, the joiners' games go back to the island within seconds, and the public listing drops off within 3 minutes.
 - Tested: two PCs in one room over Tailscale, playing 9 holes together, and 3 more with the other PC as host. Nobody dropped out.
-- Not tested yet: players in two different homes, and a relay deployed on Cloudflare. If you try it, please open an issue and say how it went.
+- Tested: three PCs in different homes in one Game Room over Tailscale, three games of 9 holes, two of them with slots. Nobody dropped out.
+- Not tested yet: players in different homes without a VPN such as Tailscale, and a relay deployed on Cloudflare. If you try it, please open an issue and say how it went.
 - The name tag over each golfer is that golfer's name from the player's save, not the launcher's Your name.
 - Online play uses the game's own online modes. Sony's servers are not contacted, and no PSN account is used.
