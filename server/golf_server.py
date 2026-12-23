@@ -1251,6 +1251,10 @@ def needs_room_key(address: str) -> bool:
 
 class GolfHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # A reply is two sends, headers and body. Nagle's algorithm keeps the second back until the first is
+    # confirmed, which another PC does up to 50 ms later: every trip took 52 ms between two PCs on one
+    # network, so the other players' golfers moved late. This PC's own game never waited.
+    disable_nagle_algorithm = True
     server: GolfServer
 
     def room_key_ok(self) -> bool:

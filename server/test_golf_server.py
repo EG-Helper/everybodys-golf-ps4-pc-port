@@ -5,6 +5,7 @@ from contextlib import closing
 import http.client
 import json
 from pathlib import Path
+from socket import IPPROTO_TCP, TCP_NODELAY
 from struct import pack, unpack_from
 from tempfile import TemporaryDirectory
 from threading import Barrier, Thread
@@ -14,7 +15,8 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from golf_server import DISCOVERY_PATH, LOOPBACK, MAX_DISCOVERY_BYTES, GolfServer, running_clock
+from golf_server import (DISCOVERY_PATH, LOOPBACK, MAX_DISCOVERY_BYTES, GolfHandler, GolfServer,
+                         running_clock)
 import lobby_registry
 from make_discovery_fixture import discovery_document
 
@@ -364,6 +366,19 @@ class GolfServerTests(unittest.TestCase):
         self.assertEqual(self.lobby_packets(first, 7, tx), (1, [(1, receiver, 25001, 25000, b"reply")]))
         self.assertEqual(self.lobby_packets(first, 7, tx, ack=1), (1, []))
         self.assertEqual(self.lobby_packets(second, 7, rx, ack=2), (1, []))
+
+    def test_replies_do_not_wait_for_the_other_pc_to_confirm_the_headers(self):
+        # Between two PCs the wait was ~50 ms a trip. Within one PC there is none to time: the option tells.
+        no_delay = []
+
+        class Handler(GolfHandler):
+            def reply(self, *args, **options):
+                no_delay.append(self.connection.getsockopt(IPPROTO_TCP, TCP_NODELAY))
+                super().reply(*args, **options)
+
+        client = self.start(local_lobbies=True, handler=Handler)
+        self.lobby_exchange(client, 1, 7, bytes(range(16)), name=b"Golfer")
+        self.assertEqual([bool(value) for value in no_delay], [True])
 
     def test_local_peer_packets_validate_peers_ports_and_acknowledgements(self):
         client = self.start(local_lobbies=True)
