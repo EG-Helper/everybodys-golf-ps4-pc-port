@@ -95,7 +95,7 @@ The launcher also has:
 
 ### Settings in the game
 
-Press F10 in the game. On a controller, hold Options for 2 seconds. Display Settings opens over the game. These change at once: window mode, window size, monitor, vsync, render resolution (up to 1800 lines, or the size the game started at if higher), SMAA, sharpening and HD textures. 60 FPS mode and HDR take effect at the next start. The launcher and the game share one settings file, so a change in either shows in the other.
+Press F10 in the game. On a controller, hold Options for 2 seconds. PC Settings, this port's own menu, opens over the game. These change at once: window mode, window size, monitor, vsync, render resolution (up to 1800 lines, or the size the game started at if higher), SMAA, sharpening and HD textures. 60 FPS mode and HDR take effect at the next start. The launcher and the game share one settings file, so a change in either shows in the other.
 
 ## Build
 
